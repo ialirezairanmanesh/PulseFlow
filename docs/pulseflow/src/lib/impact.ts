@@ -35,7 +35,7 @@ function magnitude(p: PerformanceProblem, ctx: ImpactContext): number {
     case "scenario_jank":
       return clamp01(ctx.jankRatio);
     case "ui_stall":
-      return clamp01((p.relatedBuildMs ?? 0) / 2000);
+      return clamp01((p.relatedStallMs ?? p.relatedBuildMs ?? 0) / 2000);
     case "gc_pressure":
       return 0.6;
     case "missing_probe":

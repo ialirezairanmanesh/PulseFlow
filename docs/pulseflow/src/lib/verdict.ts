@@ -17,8 +17,78 @@ export interface BudgetResult {
   budget: number;
   passed: boolean;
   unit: "ms" | "ratio";
+  /** Which window the measured value comes from (see `recentFrameStats`). */
+  window: BudgetWindow;
   /** Jank chip only: ratio ignored for pass/fail because samples are sparse/stale. */
   inconclusive?: boolean;
+}
+
+export type BudgetWindow = "recent" | "session";
+
+/** P95s over the trailing window of real frame samples. */
+export interface RecentFrameStats {
+  p95BuildMs: number;
+  p95RasterMs: number;
+  p95FrameMs: number;
+  /** Frame rate inside the window (fps). */
+  fps: number;
+  /** Real frame samples inside the window. */
+  sampleCount: number;
+  windowMs: number;
+}
+
+/**
+ * Recent-window gate: only trust the trailing window for primary pass/fail
+ * when it holds enough real frame samples. Below this, verdicts fall back to
+ * session-wide P95s (startup + idle-GC spikes included).
+ */
+export const VERDICT_RECENT_WINDOW_MS = 10_000;
+export const VERDICT_RECENT_MIN_FRAMES = 8;
+
+/**
+ * P95 build / raster / frame + fps over the trailing `windowMs` of real frame
+ * samples, or `null` when the window has too few samples to judge. Use this —
+ * not the session P95 — to answer "is the app healthy right now?", because the
+ * session number is permanently polluted by startup and idle-GC spikes.
+ */
+export function recentFrameStats(
+  points: MetricPoint[],
+  windowMs: number = VERDICT_RECENT_WINDOW_MS,
+): RecentFrameStats | null {
+  const frames = frameSamples(points);
+  if (frames.length < 2) return null;
+  const latestT = frames[frames.length - 1]!.t;
+  const windowed = frames.filter((p) => p.t >= latestT - windowMs);
+  if (windowed.length < VERDICT_RECENT_MIN_FRAMES) return null;
+  const spanMs = windowed[windowed.length - 1]!.t - windowed[0]!.t;
+  const fps = spanMs > 0 ? ((windowed.length - 1) / spanMs) * 1000 : 0;
+  return {
+    p95BuildMs: percentile(
+      windowed.map((p) => p.buildMs),
+      95,
+    ),
+    p95RasterMs: percentile(
+      windowed.map((p) => p.rasterMs),
+      95,
+    ),
+    p95FrameMs: percentile(
+      windowed.map((p) => p.frameMs),
+      95,
+    ),
+    fps: Number(fps.toFixed(1)),
+    sampleCount: windowed.length,
+    windowMs,
+  };
+}
+
+/** Whole-session P95s, kept for context only (see `SessionP95.note`). */
+export interface SessionP95 {
+  p95BuildMs: number;
+  p95RasterMs: number;
+  p95FrameMs: number;
+  jankRatio: number;
+  /** Why session numbers read higher than the recent window. */
+  note: string;
 }
 
 export interface HealthVerdict {
@@ -31,9 +101,14 @@ export interface HealthVerdict {
   reasons: string[];
   /** Per-metric value vs budget, always present so the score is never a black box. */
   budgets: BudgetResult[];
+  /** Trailing-window stats behind the primary gates, when the window is dense enough. */
+  recent: RecentFrameStats | null;
+  /** Session-wide P95s for context — includes startup + idle-GC spikes. */
+  session: SessionP95;
 }
 
 export const DEFAULT_MAX_JANK_RATIO = 0.2;
+export const SESSION_P95_NOTE = "includes startup + idle-GC spikes";
 
 export interface VerdictInput {
   points: MetricPoint[];
@@ -48,11 +123,15 @@ function pct(value: number): string {
 }
 
 function worstBudgetText(b: BudgetResult): string {
+  const windowTag = b.window === "recent" ? "Recent 10s " : "";
   if (b.unit === "ratio") {
-    return `${pct(b.value)} of frames missed the frame budget (limit ${pct(b.budget)}) — the app janks under load.`;
+    return `${windowTag}${pct(b.value)} of frames missed the frame budget (limit ${pct(b.budget)}) — the app janks under load.`;
   }
   const over = b.value - b.budget;
-  return `${b.label} is ${b.value.toFixed(1)} ms against a ${b.budget.toFixed(1)} ms budget — over by ${over.toFixed(1)} ms.`;
+  return (
+    `${windowTag}${b.label} is ${b.value.toFixed(1)} ms against a ${b.budget.toFixed(1)} ms budget` +
+    ` — over by ${over.toFixed(1)} ms.`
+  );
 }
 
 /**
@@ -60,7 +139,11 @@ function worstBudgetText(b: BudgetResult): string {
  * of `evaluateBudgets` in the bridge's `check.dart` so the dashboard and the
  * headless CI check agree on pass/fail.
  *
- * Primary gates: P95 build / raster / frame vs device budget.
+ * Primary gates: P95 build / raster / frame vs device budget, measured over the
+ * trailing 10 s window when it has enough real frame samples (`recentFrameStats`);
+ * otherwise the session-wide P95 is used as a fallback. Session-wide numbers are
+ * always reported separately with a note — they include startup and idle-GC
+ * spikes, so a session can look bad while the app is healthy right now.
  * Jank% only fails when frame samples are dense; sparse/stale poll echo is ignored.
  */
 export function computeVerdict(input: VerdictInput): HealthVerdict {
@@ -74,21 +157,38 @@ export function computeVerdict(input: VerdictInput): HealthVerdict {
   const frames = frameSamples(input.points);
   const hasSamples = frames.length > 0;
   const density = frameDensity(input.points);
-  const p95BuildMs = percentile(
+  const recent = recentFrameStats(input.points);
+
+  // Session-wide P95s: context only when a recent window is available.
+  const sessionP95BuildMs = percentile(
     frames.map((p) => p.buildMs),
     95,
   );
-  const p95RasterMs = percentile(
+  const sessionP95RasterMs = percentile(
     frames.map((p) => p.rasterMs),
     95,
   );
-  const p95FrameMs = percentile(
+  const sessionP95FrameMs = percentile(
     frames.map((p) => p.frameMs),
     95,
   );
-  const jankRatio = jankRatioOf(input.points);
+  const sessionJankRatio = jankRatioOf(input.points);
+  const session: SessionP95 = {
+    p95BuildMs: sessionP95BuildMs,
+    p95RasterMs: sessionP95RasterMs,
+    p95FrameMs: sessionP95FrameMs,
+    jankRatio: sessionJankRatio,
+    note: SESSION_P95_NOTE,
+  };
+
+  // Primary gates: recent 10s window when dense enough, else the session P95.
+  const p95BuildMs = recent?.p95BuildMs ?? sessionP95BuildMs;
+  const p95RasterMs = recent?.p95RasterMs ?? sessionP95RasterMs;
+  const p95FrameMs = recent?.p95FrameMs ?? sessionP95FrameMs;
+  const window: BudgetWindow = recent ? "recent" : "session";
+
   const jankInconclusive = density.sparse;
-  const jankPassed = jankInconclusive || jankRatio <= maxJankRatio;
+  const jankPassed = jankInconclusive || sessionJankRatio <= maxJankRatio;
 
   const budgets: BudgetResult[] = [
     {
@@ -98,6 +198,7 @@ export function computeVerdict(input: VerdictInput): HealthVerdict {
       budget: maxP95BuildMs,
       passed: !hasSamples || p95BuildMs <= maxP95BuildMs,
       unit: "ms",
+      window,
     },
     {
       key: "p95Raster",
@@ -106,6 +207,7 @@ export function computeVerdict(input: VerdictInput): HealthVerdict {
       budget: maxP95RasterMs,
       passed: !hasSamples || p95RasterMs <= maxP95RasterMs,
       unit: "ms",
+      window,
     },
     {
       key: "p95Frame",
@@ -114,14 +216,16 @@ export function computeVerdict(input: VerdictInput): HealthVerdict {
       budget: maxP95FrameMs,
       passed: !hasSamples || p95FrameMs <= maxP95FrameMs,
       unit: "ms",
+      window,
     },
     {
       key: "jank",
       label: "Jank ratio",
-      value: jankRatio,
+      value: sessionJankRatio,
       budget: maxJankRatio,
       passed: jankPassed,
       unit: "ratio",
+      window: "session",
       inconclusive: jankInconclusive,
     },
   ];
@@ -150,7 +254,17 @@ export function computeVerdict(input: VerdictInput): HealthVerdict {
     reasons.push(
       miss.unit === "ratio"
         ? `Jank ${pct(miss.value)} > ${pct(miss.budget)}`
-        : `${miss.label} ${miss.value.toFixed(1)} ms > ${miss.budget.toFixed(1)} ms`,
+        : `${miss.window === "recent" ? "Recent 10s " : ""}${miss.label} ${miss.value.toFixed(1)} ms > ${miss.budget.toFixed(1)} ms`,
+    );
+  }
+  // Duty-aware context: the recent window is clean but the session number is not.
+  if (
+    recent &&
+    sessionP95BuildMs > maxP95BuildMs &&
+    budgets.find((b) => b.key === "p95Build")!.passed
+  ) {
+    reasons.push(
+      `Session P95 build ${sessionP95BuildMs.toFixed(1)} ms ${SESSION_P95_NOTE} — recent 10s is clean.`,
     );
   }
   for (const p of input.problems) {
@@ -159,10 +273,13 @@ export function computeVerdict(input: VerdictInput): HealthVerdict {
   }
 
   let headline: string;
-  const jankLooksInflated = jankInconclusive && jankRatio > maxJankRatio;
+  const jankLooksInflated = jankInconclusive && sessionJankRatio > maxJankRatio;
   if (jankLooksInflated && misses.length === 0) {
-    headline = `Jank ${pct(jankRatio)} looks inflated (sparse / stale poll) — trust P95 frame ${p95FrameMs.toFixed(1)} ms vs ${budgetMs.toFixed(1)} ms budget.`;
-  } else if (jankLooksInflated && misses.some((m) => m.key === "p95Frame" || m.key === "p95Build" || m.key === "p95Raster")) {
+    headline = `Jank ${pct(sessionJankRatio)} looks inflated (sparse / stale poll) — trust ${recent ? "recent 10s" : "P95"} frame ${p95FrameMs.toFixed(1)} ms vs ${budgetMs.toFixed(1)} ms budget.`;
+  } else if (
+    jankLooksInflated &&
+    misses.some((m) => m.key === "p95Frame" || m.key === "p95Build" || m.key === "p95Raster")
+  ) {
     const worst = [...misses].sort(
       (a, b) => b.value / (b.budget || 1) - a.value / (a.budget || 1),
     )[0]!;
@@ -182,5 +299,5 @@ export function computeVerdict(input: VerdictInput): HealthVerdict {
     headline = "Within budget — no blocking problems found.";
   }
 
-  return { status, score, headline, reasons, budgets };
+  return { status, score, headline, reasons, budgets, recent, session };
 }

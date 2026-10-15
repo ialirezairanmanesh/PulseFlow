@@ -304,6 +304,7 @@ function problemsBlock(problems: PerformanceProblem[]): string {
       p.kind !== "slow_http" && p.ratePerSec != null ? `${p.ratePerSec.toFixed(1)}/s` : "",
       p.share != null ? `${p.share.toFixed(1)}% share` : "",
       p.relatedBuildMs != null ? `relatedBuild ${p.relatedBuildMs.toFixed(1)} ms` : "",
+      p.relatedStallMs != null ? `stall ${p.relatedStallMs.toFixed(0)} ms` : "",
       p.duringJank ? "during jank" : "",
     ]
       .filter(Boolean)

@@ -349,10 +349,21 @@ export const TOOLS: ToolDef[] = [
       const { state: focused } = focusedStateOf(ctx.state, focusArgs(args));
       const problems = problemsOf(focused).slice(0, limit);
       const stats = sessionStatsOf(focused);
+      const verdict = verdictOf(focused);
+      const budgetOf = (key: string) => verdict.budgets.find((b) => b.key === key)!;
+      // Primary header: recent 10s window when dense enough; session P95 is context only.
+      const header = verdict.recent
+        ? [
+            `Recent 10s P95 build ${budgetOf("p95Build").value.toFixed(1)} ms · raster ${budgetOf("p95Raster").value.toFixed(1)} ms · frame ${budgetOf("p95Frame").value.toFixed(1)} ms · ${verdict.recent.fps.toFixed(0)} fps`,
+            `Session P95 build ${stats.p95BuildMs} ms · raster ${stats.p95RasterMs} ms · jank ${(stats.jankRatio * 100).toFixed(0)}% (${verdict.session.note})`,
+          ]
+        : [
+            `Session P95 build ${stats.p95BuildMs} ms · raster ${stats.p95RasterMs} ms · frame ${budgetOf("p95Frame").value.toFixed(1)} ms · jank ${(stats.jankRatio * 100).toFixed(0)}% (${verdict.session.note})`,
+          ];
       return text(
         [
           `# PulseFlow problems (${problems.length})`,
-          `P95 build ${stats.p95BuildMs} ms · raster ${stats.p95RasterMs} ms · jank ${(stats.jankRatio * 100).toFixed(0)}%`,
+          ...header,
           "",
           problemsMarkdown(problems),
         ].join("\n"),
@@ -473,6 +484,13 @@ export const TOOLS: ToolDef[] = [
         jankDense: density.dense,
         jankSparse: density.sparse,
         jankFps: Number(density.fps.toFixed(1)),
+        recentP95: verdict.recent,
+        sessionP95: {
+          buildMs: stats.p95BuildMs,
+          rasterMs: stats.p95RasterMs,
+          frameMs: stats.p95FrameMs,
+          note: verdict.session.note,
+        },
         p95BuildMs: stats.p95BuildMs,
         p95RasterMs: stats.p95RasterMs,
         p95FrameMs: stats.p95FrameMs,
@@ -482,6 +500,7 @@ export const TOOLS: ToolDef[] = [
           status: verdict.status,
           score: verdict.score,
           headline: verdict.headline,
+          budgets: verdict.budgets,
         },
         refreshRate: latest?.refreshRate ?? null,
         budgetMs: latest?.buildBudgetMs ?? null,

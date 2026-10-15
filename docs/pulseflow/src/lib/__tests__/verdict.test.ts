@@ -124,4 +124,52 @@ describe("computeVerdict", () => {
     expect(verdict.status).toBe("good");
     expect(verdict.headline).toMatch(/No frame samples/);
   });
+
+  it("gates on the recent 10s window when it is dense, not the session P95", () => {
+    // Startup spikes (300 ms build) early on, healthy 1 Hz tick afterwards.
+    const spikes = Array.from({ length: 20 }, (_, i) =>
+      point({
+        t: i * 100,
+        buildMs: 300,
+        rasterMs: 150,
+        frameMs: 320,
+        sample: "frame",
+      }),
+    );
+    // >10 s of healthy frames after the last spike.
+    const healthy = Array.from({ length: 30 }, (_, i) =>
+      point({
+        t: 12_000 + i * 1000,
+        buildMs: 4,
+        rasterMs: 3,
+        frameMs: 9,
+        sample: "frame",
+      }),
+    );
+    const verdict = computeVerdict({ points: [...spikes, ...healthy], problems: [] });
+    // All budgets come from the recent window and pass despite the session spikes.
+    expect(verdict.recent).not.toBeNull();
+    expect(verdict.budgets.filter((b) => b.unit === "ms").every((b) => b.window === "recent")).toBe(
+      true,
+    );
+    expect(verdict.budgets.every((b) => b.passed)).toBe(true);
+    expect(verdict.status).toBe("good");
+    // Session P95 is still surfaced, labeled as spike-inclusive context.
+    expect(verdict.session.p95BuildMs).toBeGreaterThan(100);
+    expect(verdict.session.note).toMatch(/idle-GC/);
+    expect(verdict.headline).toMatch(/Within budget/);
+  });
+
+  it("falls back to session P95 when the recent window is too sparse", () => {
+    // Sparse 1 Hz tick with only a few samples -> recent window not dense enough.
+    const points = Array.from({ length: 5 }, (_, i) =>
+      point({ t: i * 1000, buildMs: 22, rasterMs: 3, frameMs: 25, sample: "frame" }),
+    );
+    const verdict = computeVerdict({ points, problems: [] });
+    expect(verdict.recent).toBeNull();
+    expect(verdict.budgets.filter((b) => b.unit === "ms").every((b) => b.window === "session")).toBe(
+      true,
+    );
+    expect(verdict.budgets.find((b) => b.key === "p95Build")?.passed).toBe(false);
+  });
 });

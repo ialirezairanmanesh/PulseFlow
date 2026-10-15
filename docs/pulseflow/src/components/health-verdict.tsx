@@ -86,11 +86,27 @@ export function HealthVerdict({ verdict }: { verdict: HealthVerdict }) {
             }
           >
             <span className="text-[10px] uppercase tracking-[0.12em] opacity-70">{b.label}</span>
+            <span
+              className={`rounded-sm px-1 py-px text-[9px] uppercase tracking-[0.1em] opacity-60 ${
+                b.window === "recent" ? "bg-white/10" : ""
+              }`}
+            >
+              {b.window === "recent" ? "10s" : "session"}
+            </span>
             <span className="font-mono">{budgetValue(b)}</span>
             <span aria-hidden>{b.inconclusive ? "—" : b.passed ? "✓" : "✕"}</span>
           </div>
         ))}
       </div>
+      {verdict.recent && (
+        <p className="mt-2 text-[11px] leading-relaxed text-[var(--ink-faint)]">
+          Primary gates measure the recent {(verdict.recent.windowMs / 1000).toFixed(0)}s window (
+          {verdict.recent.sampleCount} frames, {verdict.recent.fps.toFixed(0)} fps). Session P95
+          build {verdict.session.p95BuildMs.toFixed(1)} ms · raster{" "}
+          {verdict.session.p95RasterMs.toFixed(1)} ms · jank{" "}
+          {(verdict.session.jankRatio * 100).toFixed(0)}% — {verdict.session.note}.
+        </p>
+      )}
     </section>
   );
 }

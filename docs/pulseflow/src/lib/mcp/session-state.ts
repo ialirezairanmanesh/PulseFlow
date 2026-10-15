@@ -7,7 +7,7 @@
 import { buildAgentReportJson, buildAgentReportMarkdown } from "@/lib/agent-report";
 import { normalizeHotWidgetsMessage } from "@/lib/normalize-hot";
 import { buildProblems, computeBaselineMetrics } from "@/lib/problems";
-import { computeVerdict, type HealthVerdict } from "@/lib/verdict";
+import { computeVerdict, recentFrameStats, type HealthVerdict } from "@/lib/verdict";
 import type { SessionStats } from "@/lib/session-history";
 import type {
   AttributedRebuild,
@@ -549,6 +549,7 @@ function agentReportInput(state: McpSessionState) {
     network: state.network,
     hot: state.hot,
     stats: sessionStatsOf(state),
+    recent: recentFrameStats(state.points),
     baselines: [],
     buildInfo: state.buildInfo,
   };

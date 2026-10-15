@@ -190,6 +190,10 @@ interface HotWidgetsPayload {
   frozen?: boolean;
   duringJank?: boolean;
   message?: string;
+  probeOverheadUs?: number;
+  probeFlushOverheadUs?: number;
+  probeSnapshotOverheadUs?: number;
+  partial?: boolean;
 }
 
 interface Session {
@@ -929,6 +933,17 @@ async function pollHotWidgets(session: Session) {
         primary.length === 0
           ? "Sampling widget tree — open a screen in the app"
           : undefined,
+      probeOverheadUs:
+        typeof data.probeOverheadUs === "number" ? data.probeOverheadUs : undefined,
+      probeFlushOverheadUs:
+        typeof data.probeFlushOverheadUs === "number"
+          ? data.probeFlushOverheadUs
+          : undefined,
+      probeSnapshotOverheadUs:
+        typeof data.probeSnapshotOverheadUs === "number"
+          ? data.probeSnapshotOverheadUs
+          : undefined,
+      partial: typeof data.partial === "boolean" ? data.partial : undefined,
     };
     session.lastHotWidgetsPayload = payload;
     send(session.client, payload);

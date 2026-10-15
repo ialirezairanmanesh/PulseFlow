@@ -13,6 +13,7 @@ import type {
   SessionBaseline,
 } from "@/lib/types";
 import type { SessionStats } from "@/lib/session-history";
+import type { RecentFrameStats } from "@/lib/verdict";
 
 export interface AgentImageStats {
   available: boolean;
@@ -27,6 +28,8 @@ export interface AgentReportInput {
   refreshRate?: number;
   budgetMs?: number;
   problems: PerformanceProblem[];
+  /** Trailing-window P95s used for the primary verdict gates, when dense enough. */
+  recent?: RecentFrameStats | null;
   rebuildRoots?: RebuildCauseRoot[];
   errors?: ErrorEntry[];
   imageStats?: AgentImageStats | null;
@@ -130,6 +133,7 @@ export function buildAgentReportJson(input: AgentReportInput) {
     cpuHotspots: input.cpuProfile?.topFunctions?.slice(0, MAX.cpu) ?? [],
     memoryDiff: input.memoryDiff?.grew?.slice(0, MAX.memory) ?? null,
     slowHttp: slowHttp(input.network ?? []),
+    recent: input.recent ?? null,
     baselines: input.baselines ?? [],
   };
 }
@@ -150,9 +154,15 @@ export function buildAgentReportMarkdown(input: AgentReportInput): string {
     );
   }
   if (data.stats) {
+    if (data.recent) {
+      lines.push(
+        `- Recent 10s P95 build ${data.recent.p95BuildMs.toFixed(1)} ms · raster ${data.recent.p95RasterMs.toFixed(1)} ms · frame ${data.recent.p95FrameMs.toFixed(1)} ms · ${data.recent.fps.toFixed(0)} fps (primary gates use this window)`,
+      );
+    }
     lines.push(
       `- Session P95 build ${data.stats.p95BuildMs} ms · raster ${data.stats.p95RasterMs} ms · ` +
-        `jank ${(data.stats.jankRatio * 100).toFixed(0)}% · problems ${data.stats.problemCount}`,
+        `jank ${(data.stats.jankRatio * 100).toFixed(0)}% · problems ${data.stats.problemCount}` +
+        (data.recent ? " (includes startup + idle-GC spikes — context only)" : ""),
     );
   }
   lines.push("");

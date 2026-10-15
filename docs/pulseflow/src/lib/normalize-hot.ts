@@ -143,5 +143,9 @@ export function normalizeHotWidgetsMessage(
     frozen: msg.frozen,
     duringJank,
     message: msg.message,
+    probeOverheadUs: msg.probeOverheadUs,
+    probeFlushOverheadUs: msg.probeFlushOverheadUs,
+    probeSnapshotOverheadUs: msg.probeSnapshotOverheadUs,
+    partial: msg.partial,
   };
 }

@@ -109,7 +109,11 @@ describe("session-state reducer", () => {
     const problems = problemsOf(scripted());
     expect(problems.length).toBeGreaterThan(0);
     const build = problems.find((p: PerformanceProblem) => p.kind === "high_build");
-    expect(build?.severity).toBe("high");
+    // Duty-aware severity (sparse-window gate): one real frame sample cannot be
+    // judged dense, so an over-budget build stays LOW until frames arrive
+    // back-to-back (scroll / animation).
+    expect(build?.severity).toBe("low");
+    expect(build?.detail).toMatch(/Sparse frames/);
     const rebuild = problems.find((p) => p.widget === "InvoiceCard");
     expect(rebuild?.route).toBe("/invoices");
   });

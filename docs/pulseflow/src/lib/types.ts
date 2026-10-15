@@ -159,6 +159,8 @@ export interface PerformanceProblem {
   /** HTTP latency in ms (slow_http only). Do not overload ratePerSec for this. */
   latencyMs?: number;
   relatedBuildMs?: number;
+  /** Main-isolate stall duration in ms (ui_stall only — not build cost). */
+  relatedStallMs?: number;
   sourceUri?: string;
   sourceLine?: number;
   /** Normalized 0–100 priority (severity base × magnitude × jank/cost). Higher = fix sooner. */
@@ -189,6 +191,12 @@ export interface HotWidgetsPayload {
   frozen?: boolean;
   duringJank?: boolean;
   message?: string;
+  /** Probe self-cost (flush + snapshot) in microseconds, when reported. */
+  probeOverheadUs?: number;
+  probeFlushOverheadUs?: number;
+  probeSnapshotOverheadUs?: number;
+  /** True when the mounted-tree walk was truncated or skipped. */
+  partial?: boolean;
 }
 
 export interface CapabilityMap {

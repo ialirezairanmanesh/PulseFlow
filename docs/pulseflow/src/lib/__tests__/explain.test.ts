@@ -92,13 +92,13 @@ describe("explainProblem", () => {
     const why = explainProblem(
       problem({
         kind: "ui_stall",
-        relatedBuildMs: 840,
+        relatedStallMs: 840,
         route: "/home",
       }),
       ctx,
     );
     expect(why).toContain("840 ms");
     expect(why).toContain("/home");
-    expect(why).toMatch(/threshold|freeze/i);
+    expect(why).toMatch(/threshold|freeze|scheduled frame/i);
   });
 });

@@ -164,13 +164,27 @@ export function buildProblems(input: {
   const rasterMs = latest?.rasterMs ?? 0;
   const budgetMs = latest?.buildBudgetMs ?? FRAME_BUDGET;
 
+  // Frame density gates per-frame cost problems: at sparse frame rates
+  // (e.g. a 1 Hz idle clock on a static board), a 20 ms build/raster is
+  // ~2% GPU/CPU duty and must not rank as a HIGH problem — it only becomes
+  // a budget issue when frames arrive back-to-back (scroll/animation).
+  const density = frameDensity(points);
+  const perFrameCostNote = density.dense
+    ? ""
+    : ` Sparse frames (~${density.fps.toFixed(1)} fps): per-frame cost is high but duty is low — matters mainly during continuous frames (scroll/animation).`;
+
   if (buildMs > budgetMs * 0.5) {
     problems.push({
       id: "high_build",
-      severity: buildMs > budgetMs * 0.75 ? "high" : "medium",
+      severity:
+        density.dense && buildMs > budgetMs * 0.75
+          ? "high"
+          : density.dense
+            ? "medium"
+            : "low",
       kind: "high_build",
       title: "Build time is over budget",
-      detail: `Latest Build ${buildMs.toFixed(1)} ms (${budgetMs.toFixed(1)} ms frame budget).`,
+      detail: `Latest Build ${buildMs.toFixed(1)} ms (${budgetMs.toFixed(1)} ms frame budget).${perFrameCostNote}`,
       action:
         "Focus on the hottest screen/route and its list/table items — limit setState scope while scrolling, prefer const, split large widgets.",
       relatedBuildMs: buildMs,
@@ -180,10 +194,15 @@ export function buildProblems(input: {
   if (rasterMs > budgetMs * 0.5) {
     problems.push({
       id: "high_raster",
-      severity: rasterMs > budgetMs * 0.75 ? "high" : "medium",
+      severity:
+        density.dense && rasterMs > budgetMs * 0.75
+          ? "high"
+          : density.dense
+            ? "medium"
+            : "low",
       kind: "high_raster",
       title: "Raster time is expensive",
-      detail: `Latest Raster ${rasterMs.toFixed(1)} ms — paint/compositing is heavy.`,
+      detail: `Latest Raster ${rasterMs.toFixed(1)} ms — paint/compositing is heavy.${perFrameCostNote}`,
       action:
         "Cut shadows, blur, opacity on large layers, and heavy images; wrap with RepaintBoundary.",
       relatedBuildMs: rasterMs,
@@ -202,7 +221,6 @@ export function buildProblems(input: {
   }
 
   const recent = frameSamples(points).slice(-20);
-  const density = frameDensity(points);
   const jankRatio = density.dense ? jankRatioOf(recent) : 0;
   const framePressure = buildMs > budgetMs * 0.5 || jankRatio >= 0.25;
 
@@ -360,7 +378,7 @@ export function buildProblems(input: {
       detail: `${stalls.total} stall${stalls.total === 1 ? "" : "s"} · max ${stalls.maxDurationMs.toFixed(0)} ms (threshold ${threshold} ms)${routeLabel}`,
       action:
         "Find synchronous work on the UI isolate (JSON parse, file I/O, blocking platform channels). Move it off the main isolate, then re-check Stalls.",
-      relatedBuildMs: stalls.maxDurationMs,
+      relatedStallMs: stalls.maxDurationMs,
       route: routes[0],
       ratePerSec: stalls.total,
     });
