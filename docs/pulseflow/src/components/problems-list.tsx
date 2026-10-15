@@ -134,6 +134,7 @@ export function ProblemsList() {
           points: activePoints,
           problems,
           budgetMs: input.latest?.buildBudgetMs,
+          gcEvents: input.gcEvents,
         });
 
   const sharedBaselines = isSharedView

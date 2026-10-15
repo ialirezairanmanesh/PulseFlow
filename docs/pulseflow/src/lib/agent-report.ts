@@ -156,8 +156,16 @@ export function buildAgentReportMarkdown(input: AgentReportInput): string {
   if (data.stats) {
     if (data.recent) {
       lines.push(
-        `- Recent 10s P95 build ${data.recent.p95BuildMs.toFixed(1)} ms · raster ${data.recent.p95RasterMs.toFixed(1)} ms · frame ${data.recent.p95FrameMs.toFixed(1)} ms · ${data.recent.fps.toFixed(0)} fps (primary gates use this window)`,
+        `- Recent 10s P95 build ${data.recent.p95BuildMs.toFixed(1)} ms · raster ${data.recent.p95RasterMs.toFixed(1)} ms · frame ${data.recent.p95FrameMs.toFixed(1)} ms · ${data.recent.fps.toFixed(0)} fps over ${data.recent.sampleCount} frames (primary gates use this window)`,
       );
+      if (data.recent.gcAdjacentCount > 0) {
+        const exGc = data.recent.p95FrameExGcMs;
+        lines.push(
+          `- GC-owned frames: ${data.recent.gcAdjacentCount} of ${data.recent.sampleCount} recent frames follow a GC pause` +
+            (exGc != null ? `; P95 frame excluding them is ${exGc.toFixed(1)} ms` : "") +
+            " — do NOT attribute those misses to widget/build cost.",
+        );
+      }
     }
     lines.push(
       `- Session P95 build ${data.stats.p95BuildMs} ms · raster ${data.stats.p95RasterMs} ms · ` +

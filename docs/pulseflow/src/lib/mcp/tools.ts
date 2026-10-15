@@ -489,6 +489,7 @@ export const TOOLS: ToolDef[] = [
           buildMs: stats.p95BuildMs,
           rasterMs: stats.p95RasterMs,
           frameMs: stats.p95FrameMs,
+          frames: verdict.session.sampleCount,
           note: verdict.session.note,
         },
         p95BuildMs: stats.p95BuildMs,

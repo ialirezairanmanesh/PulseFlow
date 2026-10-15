@@ -51,6 +51,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     isolateName,
     disconnect,
     points,
+    gcEvents,
     sharedView,
     shareView,
   } = usePulse();
@@ -101,7 +102,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const latest = points.at(-1);
-  const verdict = connected ? computeVerdict({ points, problems: [] }) : null;
+  const verdict = connected ? computeVerdict({ points, problems: [], gcEvents }) : null;
   const verdictTone = verdict
     ? verdict.status === "good"
       ? "border-teal-400/25 bg-teal-500/10 text-teal-200"

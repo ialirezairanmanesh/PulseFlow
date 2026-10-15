@@ -173,3 +173,63 @@ describe("computeVerdict", () => {
     expect(verdict.budgets.find((b) => b.key === "p95Build")?.passed).toBe(false);
   });
 });
+
+describe("GC-owned P95 attribution", () => {
+  // 20 frames at 1 Hz; the recent 10s window holds the last 11.
+  const frames = Array.from({ length: 20 }, (_, i) =>
+    point({
+      t: i * 1000,
+      buildMs: 2,
+      rasterMs: 2,
+      frameMs: 10,
+      sample: "frame",
+    }),
+  );
+  // One frame right after a GC pause: the pause owns its whole 200 ms span.
+  frames[15] = point({
+    t: 15_000,
+    buildMs: 2,
+    rasterMs: 2,
+    frameMs: 200,
+    jank: 1,
+    sample: "frame",
+  });
+  const gcEvents = [{ id: "gc1", t: 14_500, reason: "critical" }];
+
+  it("labels a P95 frame miss as GC-owned when excluding GC-adjacent frames passes", () => {
+    const verdict = computeVerdict({ points: frames, problems: [], gcEvents });
+    const chip = verdict.budgets.find((b) => b.key === "p95Frame")!;
+    expect(chip.passed).toBe(false); // the budget was really missed
+    expect(chip.gcOwned).toBe(true);
+    expect(chip.frameCount).toBe(11);
+    expect(chip.p95ExGcMs).toBeLessThanOrEqual(chip.budget);
+    expect(verdict.reasons.join(" ")).toMatch(/GC-owned/);
+    expect(verdict.headline).toMatch(/Owned by GC pauses/);
+  });
+
+  it("reports GC-adjacent counts and ex-GC P95s in recent stats", () => {
+    const verdict = computeVerdict({ points: frames, problems: [], gcEvents });
+    // The pause at 14.5 s owns the 15 s and 16 s frames (both within 2 s of it).
+    expect(verdict.recent?.gcAdjacentCount).toBe(2);
+    expect(verdict.recent?.p95FrameExGcMs).toBeCloseTo(10, 1);
+    expect(verdict.recent?.p95BuildExGcMs).not.toBeNull();
+  });
+
+  it("does not label the miss when no GC events exist", () => {
+    const verdict = computeVerdict({ points: frames, problems: [] });
+    const chip = verdict.budgets.find((b) => b.key === "p95Frame")!;
+    expect(chip.passed).toBe(false);
+    expect(chip.gcOwned).toBeFalsy();
+    expect(verdict.recent?.gcAdjacentCount).toBe(0);
+    expect(verdict.headline).not.toMatch(/GC/);
+  });
+
+  it("does not label the miss when non-GC frames also exceed budget", () => {
+    const heavy = frames.map((p, i) => (i % 3 === 0 ? { ...p, frameMs: 40 } : p));
+    const verdict = computeVerdict({ points: heavy, problems: [], gcEvents });
+    const chip = verdict.budgets.find((b) => b.key === "p95Frame")!;
+    expect(chip.passed).toBe(false);
+    expect(chip.gcOwned).toBeFalsy();
+  });
+});
+

@@ -7,7 +7,7 @@
 import { buildAgentReportJson, buildAgentReportMarkdown } from "@/lib/agent-report";
 import { normalizeHotWidgetsMessage } from "@/lib/normalize-hot";
 import { buildProblems, computeBaselineMetrics } from "@/lib/problems";
-import { computeVerdict, recentFrameStats, type HealthVerdict } from "@/lib/verdict";
+import { computeVerdict, recentFrameStats, VERDICT_RECENT_WINDOW_MS, type HealthVerdict } from "@/lib/verdict";
 import type { SessionStats } from "@/lib/session-history";
 import type {
   AttributedRebuild,
@@ -402,6 +402,7 @@ export function verdictOf(state: McpSessionState): HealthVerdict {
     points: state.points,
     problems: problemsOf(state),
     budgetMs: state.points.at(-1)?.buildBudgetMs,
+    gcEvents: state.gcEvents,
   });
 }
 
@@ -549,7 +550,7 @@ function agentReportInput(state: McpSessionState) {
     network: state.network,
     hot: state.hot,
     stats: sessionStatsOf(state),
-    recent: recentFrameStats(state.points),
+    recent: recentFrameStats(state.points, VERDICT_RECENT_WINDOW_MS, state.gcEvents),
     baselines: [],
     buildInfo: state.buildInfo,
   };

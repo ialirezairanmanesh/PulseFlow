@@ -33,6 +33,11 @@ function budgetValue(b: BudgetResult): string {
     : `${b.value.toFixed(1)} / ${b.budget.toFixed(1)} ms`;
 }
 
+/** Sample-size note for a ms chip: a P95 over 40 sparse idle frames reads differently than over 600 busy ones. */
+function chipN(b: BudgetResult): string | null {
+  return b.unit === "ratio" || b.frameCount == null ? null : `n=${b.frameCount}`;
+}
+
 export function HealthVerdict({ verdict }: { verdict: HealthVerdict }) {
   const meta = STATUS_META[verdict.status];
 
@@ -82,7 +87,9 @@ export function HealthVerdict({ verdict }: { verdict: HealthVerdict }) {
             title={
               b.inconclusive
                 ? `${b.label}: sparse / stale poll — not used for pass/fail`
-                : `${b.label}: ${b.passed ? "within budget" : "over budget"}`
+                : b.gcOwned
+                  ? `${b.label}: over budget only on frames that follow a GC pause (${b.p95ExGcMs?.toFixed(1)} ms excluding them) — the UI is not the culprit`
+                  : `${b.label}: ${b.passed ? "within budget" : "over budget"}`
             }
           >
             <span className="text-[10px] uppercase tracking-[0.12em] opacity-70">{b.label}</span>
@@ -94,6 +101,14 @@ export function HealthVerdict({ verdict }: { verdict: HealthVerdict }) {
               {b.window === "recent" ? "10s" : "session"}
             </span>
             <span className="font-mono">{budgetValue(b)}</span>
+            {chipN(b) && <span className="font-mono text-[9px] opacity-50">{chipN(b)}</span>}
+            {b.gcOwned && (
+              <span
+                className="rounded-sm bg-amber-400/20 px-1 py-px text-[9px] uppercase tracking-[0.1em] text-amber-200"
+              >
+                GC-owned
+              </span>
+            )}
             <span aria-hidden>{b.inconclusive ? "—" : b.passed ? "✓" : "✕"}</span>
           </div>
         ))}
@@ -101,10 +116,17 @@ export function HealthVerdict({ verdict }: { verdict: HealthVerdict }) {
       {verdict.recent && (
         <p className="mt-2 text-[11px] leading-relaxed text-[var(--ink-faint)]">
           Primary gates measure the recent {(verdict.recent.windowMs / 1000).toFixed(0)}s window (
-          {verdict.recent.sampleCount} frames, {verdict.recent.fps.toFixed(0)} fps). Session P95
-          build {verdict.session.p95BuildMs.toFixed(1)} ms · raster{" "}
+          {verdict.recent.sampleCount} frames, {verdict.recent.fps.toFixed(0)} fps)
+          {verdict.recent.gcAdjacentCount > 0 &&
+            ` · ${verdict.recent.gcAdjacentCount} of them follow a GC pause${
+              verdict.recent.p95FrameExGcMs != null
+                ? ` (P95 frame without them: ${verdict.recent.p95FrameExGcMs.toFixed(1)} ms)`
+                : ""
+            }`}
+          . Session P95 build {verdict.session.p95BuildMs.toFixed(1)} ms · raster{" "}
           {verdict.session.p95RasterMs.toFixed(1)} ms · jank{" "}
-          {(verdict.session.jankRatio * 100).toFixed(0)}% — {verdict.session.note}.
+          {(verdict.session.jankRatio * 100).toFixed(0)}% over {verdict.session.sampleCount} frames —{" "}
+          {verdict.session.note}.
         </p>
       )}
     </section>
