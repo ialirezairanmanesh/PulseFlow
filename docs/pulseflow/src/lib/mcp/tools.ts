@@ -12,6 +12,8 @@ import type {
   PerformanceProblem,
 } from "@/lib/types";
 import type { SavedSession } from "@/lib/session-history";
+import type { WatchRuntime } from "@/lib/watch-types";
+import { WATCH_TOOLS } from "@/lib/mcp/watch-tools";
 import { analyzeAppSize, diffAppSize, formatSizeKb } from "@/lib/app-size";
 import { frameDensity, frameSamples, jankRatioOf } from "@/lib/frame-metrics";
 import {
@@ -60,6 +62,8 @@ export interface ToolContext {
   writeFile(fileName: string, content: string): string;
   /** Reads a UTF-8 file from disk (MCP host). Optional in unit tests. */
   readFile?(path: string): string;
+  /** Host-side watchdog control (ADB only). Absent in pure unit tests. */
+  watch?: WatchRuntime;
   log(message: string): void;
 }
 
@@ -899,6 +903,7 @@ export const TOOLS: ToolDef[] = [
       return json(payload);
     },
   },
+  ...WATCH_TOOLS,
 ];
 
 export const TOOL_NAMES = TOOLS.map((t) => t.name);

@@ -46,6 +46,7 @@ Then restart the client and, in the agent, run `pulseflow_connect` (or pass
 - **Findings**: `pulseflow_report`, `pulseflow_problems`, `pulseflow_widgets`, `pulseflow_frames`, `pulseflow_focus_snapshot`, `pulseflow_cpu`, `pulseflow_memory`, `pulseflow_network`, `pulseflow_device`, `pulseflow_errors`, `pulseflow_logs`
 - **Baselines**: `pulseflow_snapshot` (save "before"), `pulseflow_compare` (diff "before" → "after")
 - **Controls**: `pulseflow_debug_option`, `pulseflow_hot_widgets`, `pulseflow_reset_telemetry`
+- **Watchdog** (ADB only — no VM Service, works on release builds): `pulseflow_watch_start` (omit `package` to watch the foreground app), `pulseflow_watch_status` (`waitMs` to block, `cursor` to tail), `pulseflow_watch_stop` (final summary), `pulseflow_watch_apps`
 
 ## Configuration
 
@@ -53,6 +54,8 @@ Then restart the client and, in the agent, run `pulseflow_connect` (or pass
 | --- | --- | --- |
 | `PULSEFLOW_BRIDGE_URL` | `ws://127.0.0.1:3847/bridge` | Bridge WebSocket to connect to |
 | `PULSEFLOW_VM_URL` | – | Optional VM Service URL to auto-connect at startup |
+| `PULSEFLOW_BRIDGE` | auto-detect | Path to the `pulseflow_bridge` checkout (needed by the watchdog tools) |
+| `PULSEFLOW_WATCH_DIR` | `./.data/watch` | Where watchdog JSONL reports are written |
 
 ## License
 

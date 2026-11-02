@@ -1,0 +1,2 @@
+# Local watchdog reports written by ./watch.sh — keep them out of git.
+.pulseflow-watch/

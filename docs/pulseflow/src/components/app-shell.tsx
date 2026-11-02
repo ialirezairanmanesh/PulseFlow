@@ -24,6 +24,7 @@ const NAV = [
   { href: "/size", label: "Size" },
   { href: "/network", label: "Network" },
   { href: "/logs", label: "Logs" },
+  { href: "/watch", label: "Watch" },
   { href: "/tools", label: "Tools" },
   { href: "/report", label: "Report" },
   { href: "/history", label: "History" },

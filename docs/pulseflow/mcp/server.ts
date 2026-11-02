@@ -16,6 +16,12 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { TOOLS, findTool, type ToolContext } from "@/lib/mcp/tools";
 import type { SavedSession } from "@/lib/session-history";
+import {
+  listAndroidApps,
+  startWatch,
+  stopWatch,
+  watchStatus,
+} from "@/lib/server/watch-runner";
 import { BridgeClient } from "./bridge-client";
 
 const BRIDGE_URL =
@@ -57,6 +63,12 @@ function makeContext(): ToolContext {
       return path;
     },
     readFile: (path) => readFileSync(path, "utf8"),
+    watch: {
+      start: (options) => startWatch(options),
+      status: (cursor) => watchStatus(cursor),
+      stop: () => stopWatch(),
+      apps: () => listAndroidApps(),
+    },
     log,
   };
 }

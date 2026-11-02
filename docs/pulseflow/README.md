@@ -310,6 +310,14 @@ It is published on npm as **`pulseflow-mcp`** — no install, just point your cl
 `pulseflow_snapshot` (save "before") and `pulseflow_compare` (diff "before" → "after").
 Controls: `pulseflow_debug_option`, `pulseflow_hot_widgets`.
 
+**Watchdog (no VM Service needed)** — `pulseflow_watch_start` (omit `package` to watch
+the foreground app), `pulseflow_watch_status` (tail lines / verdict, `waitMs` to block),
+`pulseflow_watch_stop` (final summary), `pulseflow_watch_apps` (foreground + installed
+packages). It shells out to `pulseflow_bridge/bin/pulseflow_watch.dart` over ADB, so it
+works on release builds and adds no probes to the app. Set `PULSEFLOW_BRIDGE` when the
+bridge checkout is not next to the dashboard, and `PULSEFLOW_WATCH_DIR` to change where
+JSONL reports are written (default `./.data/watch`).
+
 **Developing the server** — from `docs/pulseflow`:
 
 ```bash

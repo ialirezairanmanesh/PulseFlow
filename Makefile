@@ -85,6 +85,9 @@ lint: ## Lint the dashboard
 check: ## Headless budget check (make check VM=ws://... ARGS="--max-p95-build 8")
 	@cd $(BRIDGE) && dart run bin/pulseflow_check.dart --vm "$(VM)" $(ARGS)
 
+watch: ## Zero-overhead watchdog (make watch [APP=com.x] [ARGS="--launch"])
+	@./watch.sh $(APP) $(ARGS)
+
 redroid-start: ## Start a redroid (Android-in-Docker) container for testing
 	@./redroid.sh start debug
 

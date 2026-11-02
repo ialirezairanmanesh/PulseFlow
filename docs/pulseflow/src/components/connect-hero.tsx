@@ -91,6 +91,9 @@ export function ConnectHero() {
               <Button size="lg" variant="ghost" asChild>
                 <Link href="/size">App size</Link>
               </Button>
+              <Button size="lg" variant="ghost" asChild>
+                <Link href="/watch">Watch a build</Link>
+              </Button>
             </div>
           </div>
 
