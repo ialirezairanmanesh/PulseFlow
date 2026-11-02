@@ -1,12 +1,25 @@
 name: pulseflow_bridge
 description: >-
-  Protocol-compatible Dart bridge that proxies the PulseFlow dashboard to the
-  Dart VM Service using package:vm_service.
+  Host-side Flutter/Android tooling: a zero-overhead app watchdog for memory
+  growth and crashes, a VM Service bridge, and CI frame-budget checks.
 version: 0.1.0
-publish_to: none
+homepage: https://github.com/ialirezairanmanesh/PulseFlow
+repository: https://github.com/ialirezairanmanesh/PulseFlow
+issue_tracker: https://github.com/ialirezairanmanesh/PulseFlow/issues
+topics:
+  - flutter
+  - android
+  - performance
+  - profiler
+  - devtools
 
 environment:
   sdk: ">=3.0.0 <4.0.0"
+
+executables:
+  pulseflow_watch: pulseflow_watch
+  pulseflow_check: pulseflow_check
+  pulseflow_bridge: pulseflow_bridge
 
 dependencies:
   args: ^2.5.0
