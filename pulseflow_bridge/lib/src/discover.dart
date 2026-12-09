@@ -261,12 +261,12 @@ Future<List<DiscoveredApp>> _discoverViaAdbLogcat(
   for (final MapEntry<String, String> dev in devices.entries) {
     final String serial = dev.key;
     final String deviceName = dev.value;
-    // A busy device rotates the default 400-line tail in seconds — read a
-    // generous slice so the startup line is still there.
+    // Spammy devices rotate a fixed line-count tail within minutes — dump the
+    // full buffer instead so a recently started app's URL is still there.
     final List<String> lines = await _run(
       'adb',
-      <String>['-s', serial, 'logcat', '-d', '-t', '4000'],
-      5000,
+      <String>['-s', serial, 'logcat', '-d'],
+      8000,
     );
     // Newest first — hot restart leaves many historical listening lines.
     final Set<int> seenRemotePorts = <int>{};
@@ -296,6 +296,7 @@ Future<List<DiscoveredApp>> _discoverViaAdbLogcat(
       if (auth.isEmpty) continue;
 
       _AdbForward? fwd = byRemote['$serial:${uri.port}'];
+      bool created = false;
       if (fwd == null) {
         // App launched on the device itself — open a forward so the host can
         // reach the device-local VM service. `tcp:0` asks adb to pick a free
@@ -309,13 +310,23 @@ Future<List<DiscoveredApp>> _discoverViaAdbLogcat(
         if (local == null || local <= 0) continue;
         fwd = _AdbForward(serial, local, uri.port, deviceName);
         byRemote['$serial:${uri.port}'] = fwd;
+        created = true;
       }
       if (byLocalPort.containsKey(fwd.localPort)) continue;
 
       final String httpUrl = toHttpUrl('127.0.0.1', fwd.localPort, auth);
       final String wsUrl = toWsUrl(httpUrl);
-      final _Probe? probe = await probeVmOverWs(wsUrl, 1200);
-      if (probe == null) continue;
+      final _Probe? probe = await probeVmOverWs(wsUrl, 2000);
+      if (probe == null) {
+        // Don't leak a forward for a port that turned out to be dead.
+        if (created) {
+          await _run('adb',
+              <String>['-s', serial, 'forward', '--remove', 'tcp:${fwd.localPort}'],
+              2000);
+          byRemote.remove('$serial:${uri.port}');
+        }
+        continue;
+      }
 
       final String? packageName = await _appPackageForPid(serial, pid);
       final String name = packageName != null && packageName.isNotEmpty
