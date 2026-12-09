@@ -242,33 +242,45 @@ Future<Map<int, _AdbForward>> _listAdbForwards() async {
 }
 
 /// VS Code / `flutter run` on Android often only prints the auth URL in logcat.
-/// Map device-local VM ports → host ADB forwards and probe with the token.
+/// For each ADB device, read a generous logcat tail for the VM service URL,
+/// map device-local VM ports to host ADB forwards — creating fresh forwards
+/// when none exists (app launched directly on the device, not via `flutter
+/// run` on this machine) — then probe with the token.
 Future<List<DiscoveredApp>> _discoverViaAdbLogcat(
   Map<int, _AdbForward> adbForwards,
 ) async {
+  final Map<String, String> devices = await _listAdbDevices();
+  if (devices.isEmpty) return <DiscoveredApp>[];
   final Map<String, _AdbForward> byRemote = <String, _AdbForward>{};
   for (final _AdbForward f in adbForwards.values) {
     byRemote['${f.serial}:${f.remotePort}'] = f;
   }
-  if (byRemote.isEmpty) return <DiscoveredApp>[];
-
-  final Map<String, String> devices = await _listAdbDevices();
   final List<_FlutterRunHint> flutterHints = await _listFlutterRunHints();
   final Map<int, DiscoveredApp> byLocalPort = <int, DiscoveredApp>{};
 
-  for (final String serial in devices.keys) {
+  for (final MapEntry<String, String> dev in devices.entries) {
+    final String serial = dev.key;
+    final String deviceName = dev.value;
+    // A busy device rotates the default 400-line tail in seconds — read a
+    // generous slice so the startup line is still there.
     final List<String> lines = await _run(
       'adb',
-      <String>['-s', serial, 'logcat', '-d', '-t', '400'],
-      3500,
+      <String>['-s', serial, 'logcat', '-d', '-t', '4000'],
+      5000,
     );
     // Newest first — hot restart leaves many historical listening lines.
+    final Set<int> seenRemotePorts = <int>{};
     for (final String line in lines.reversed) {
       final RegExpMatch? m = RegExp(
         r'The Dart VM service is listening on (https?://\S+)',
         caseSensitive: false,
       ).firstMatch(line);
       if (m == null) continue;
+      // Logcat prefix carries the pid: `date time pid tid level tag: msg`.
+      final String pid = RegExp(r'^[\d-]+\s+[\d:.]+\s+(\d+)\s+\d+\s')
+          .firstMatch(line.trim())
+          ?.group(1) ??
+          '';
       Uri uri;
       try {
         uri = Uri.parse(m.group(1)!.replaceAll(RegExp(r'[\])\},;]+$'), ''));
@@ -276,28 +288,46 @@ Future<List<DiscoveredApp>> _discoverViaAdbLogcat(
         continue;
       }
       if (!uri.hasPort) continue;
-      final _AdbForward? fwd = byRemote['$serial:${uri.port}'];
-      if (fwd == null) continue;
-      if (byLocalPort.containsKey(fwd.localPort)) continue;
-
+      if (uri.port == _scrcpyRemotePort) continue;
+      if (!seenRemotePorts.add(uri.port)) continue;
       final List<String> segs =
           uri.pathSegments.where((String s) => s.isNotEmpty).toList();
       final String auth = segs.isNotEmpty ? segs.first : '';
       if (auth.isEmpty) continue;
+
+      _AdbForward? fwd = byRemote['$serial:${uri.port}'];
+      if (fwd == null) {
+        // App launched on the device itself — open a forward so the host can
+        // reach the device-local VM service. `tcp:0` asks adb to pick a free
+        // port; it echoes the chosen local port on stdout.
+        final List<String> out = (await _run('adb',
+                <String>['-s', serial, 'forward', 'tcp:0', 'tcp:${uri.port}'],
+                2500))
+            .where((String s) => s.trim().isNotEmpty)
+            .toList();
+        final int? local = out.isNotEmpty ? int.tryParse(out.first.trim()) : null;
+        if (local == null || local <= 0) continue;
+        fwd = _AdbForward(serial, local, uri.port, deviceName);
+        byRemote['$serial:${uri.port}'] = fwd;
+      }
+      if (byLocalPort.containsKey(fwd.localPort)) continue;
 
       final String httpUrl = toHttpUrl('127.0.0.1', fwd.localPort, auth);
       final String wsUrl = toWsUrl(httpUrl);
       final _Probe? probe = await probeVmOverWs(wsUrl, 1200);
       if (probe == null) continue;
 
-      final String name = _displayNameForPort(
-        port: fwd.localPort,
-        isolateName: probe.isolateName,
-        vmName: probe.vmName,
-        adb: fwd,
-        flutterHints: flutterHints,
-        needsAuth: false,
-      );
+      final String? packageName = await _appPackageForPid(serial, pid);
+      final String name = packageName != null && packageName.isNotEmpty
+          ? '$packageName · $deviceName'
+          : _displayNameForPort(
+              port: fwd.localPort,
+              isolateName: probe.isolateName,
+              vmName: probe.vmName,
+              adb: fwd,
+              flutterHints: flutterHints,
+              needsAuth: false,
+            );
       byLocalPort[fwd.localPort] = DiscoveredApp(
         id: _appId(wsUrl),
         name: name,
@@ -309,11 +339,25 @@ Future<List<DiscoveredApp>> _discoverViaAdbLogcat(
         connectable: true,
         deviceName: fwd.deviceName,
         deviceSerial: fwd.serial,
-        detail: 'via ADB (auth from device logcat)',
+        detail: 'via ADB (auth from device logcat, forward auto-created)',
       );
     }
   }
   return byLocalPort.values.toList();
+}
+
+/// Resolve the Android package name for a pid (`ps -p PID -o NAME=`).
+Future<String?> _appPackageForPid(String serial, String pid) async {
+  if (pid.isEmpty || !RegExp(r'^\d+$').hasMatch(pid)) return null;
+  for (final String line in await _run(
+    'adb',
+    <String>['-s', serial, 'shell', 'ps -p $pid -o NAME='],
+    2000,
+  )) {
+    final String name = line.trim();
+    if (name.isNotEmpty) return name;
+  }
+  return null;
 }
 
 Future<List<_FlutterRunHint>> _listFlutterRunHints() async {
@@ -746,6 +790,17 @@ Future<DiscoveredApp?> _probePort(
           .hasMatch(res.body)) {
     return null;
   }
+  // `adb forward` answers a dead device-side port with 503 + Proxy-Connection:
+  // close. The forward is stale (app restarted on a new port) — drop it instead
+  // of showing yet another 503 entry the user cannot connect to.
+  if (adb != null && res != null && res.viaAdbForward && res.status == 503) {
+    await _run(
+      'adb',
+      <String>['-s', adb.serial, 'forward', '--remove', 'tcp:${adb.localPort}'],
+      2000,
+    );
+    return null;
+  }
 
   final bool looksDart = res != null &&
       (RegExp('Dart VM Service|Observatory|package:shelf', caseSensitive: false)
@@ -865,7 +920,7 @@ Future<List<DiscoveredApp>> discoverRunningApps() async {
 
   final List<List<DiscoveredApp>> settled = await Future.wait(<Future<List<DiscoveredApp>>>[
     guarded(_discoverViaDevelopmentService(adbForwards), 4000),
-    guarded(_discoverViaAdbLogcat(adbForwards), 5000),
+    guarded(_discoverViaAdbLogcat(adbForwards), 15000),
     guarded(_discoverViaMdns(), 3000),
     guarded(_discoverServiceInfoFiles(), 3000),
     guarded(_portScan(adbForwards), _discoverTimeoutMs),
